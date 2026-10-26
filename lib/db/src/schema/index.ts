@@ -11,7 +11,6 @@ import {
 // Users
 //--------------------------------------------------
 
-
 export const usersTable = pgTable("users", {
     id: uuid("id")
         .defaultRandom()
@@ -131,6 +130,38 @@ export const derivCredentialsTable = pgTable(
 
 
 //--------------------------------------------------
+// Deriv OAuth Tokens
+//--------------------------------------------------
+
+export const derivOAuthTokensTable = pgTable("deriv_oauth_tokens", {
+    id: uuid("id").defaultRandom().primaryKey(),
+
+    userId: uuid("user_id")
+        .notNull()
+        .references(() => usersTable.id, { onDelete: "cascade" })
+        .unique(),
+
+    accessTokenEncrypted: text("access_token_encrypted").notNull(),
+
+    expiresAt: timestamp("expires_at", {
+        withTimezone: true,
+    }).notNull(),
+
+    createdAt: timestamp("created_at", {
+        withTimezone: true,
+    })
+        .notNull()
+        .defaultNow(),
+
+    updatedAt: timestamp("updated_at", {
+        withTimezone: true,
+    })
+        .notNull()
+        .defaultNow(),
+});
+
+
+//--------------------------------------------------
 // Insert Types
 //--------------------------------------------------
 
@@ -153,3 +184,10 @@ export type DerivCredentials =
 
 export type InsertDerivCredentials =
     typeof derivCredentialsTable.$inferInsert;
+
+
+export type DerivOAuthToken =
+    typeof derivOAuthTokensTable.$inferSelect;
+
+export type InsertDerivOAuthToken =
+    typeof derivOAuthTokensTable.$inferInsert;
