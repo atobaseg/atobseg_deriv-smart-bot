@@ -1,11 +1,15 @@
 import { Router, type IRouter } from "express";
+
 import crypto from "crypto";
+
 import axios from "axios";
 
 import {
     requireAuth,
     type AuthenticatedRequest,
 } from "../lib/auth/require-auth";
+
+import { saveDerivOAuthToken } from "../lib/deriv/deriv-oauth-tokens";
 
 const router: IRouter = Router();
 
@@ -61,7 +65,6 @@ function generateState(): string {
 router.get(
     "/auth/deriv",
     (_req, res) => {
-
         const clientId =
             process.env.DERIV_OAUTH_CLIENT_ID;
 
@@ -169,9 +172,7 @@ router.get(
     "/auth/deriv/callback",
     requireAuth,
     async (req, res) => {
-
         try {
-
             const authenticatedReq =
                 req as AuthenticatedRequest;
 
@@ -183,19 +184,24 @@ router.get(
                     ? req.query.error
                     : "";
 
-            const errorDescription =
-                typeof req.query.error_description ===
-                    "string"
-                    ? req.query.error_description
-                    : "";
-
             if (error) {
-
                 console.error(
                     "Deriv OAuth authorization failed:",
                     {
                         userId: user.id,
                         error,
+                    },
+                );
+
+                res.clearCookie(
+                    OAUTH_PKCE_COOKIE,
+                    {
+                        httpOnly: true,
+                        secure:
+                            process.env.NODE_ENV ===
+                            "production",
+                        sameSite: "lax",
+                        path: "/",
                     },
                 );
 
@@ -218,7 +224,6 @@ router.get(
                     : "";
 
             if (!code || !returnedState) {
-
                 res.status(400).json({
                     error:
                         "Invalid Deriv OAuth callback.",
@@ -233,7 +238,6 @@ router.get(
                 ];
 
             if (!pkceCookie) {
-
                 res.status(400).json({
                     error:
                         "Deriv OAuth session has expired or is missing.",
@@ -248,12 +252,9 @@ router.get(
             };
 
             try {
-
                 pkceData =
                     JSON.parse(pkceCookie);
-
             } catch {
-
                 res.status(400).json({
                     error:
                         "Invalid Deriv OAuth session.",
@@ -266,7 +267,6 @@ router.get(
                 typeof pkceData.state !== "string" ||
                 typeof pkceData.codeVerifier !== "string"
             ) {
-
                 res.status(400).json({
                     error:
                         "Invalid Deriv OAuth session.",
@@ -275,13 +275,20 @@ router.get(
                 return;
             }
 
+            const returnedStateBuffer =
+                Buffer.from(returnedState);
+
+            const expectedStateBuffer =
+                Buffer.from(pkceData.state);
+
             if (
+                returnedStateBuffer.length !==
+                expectedStateBuffer.length ||
                 !crypto.timingSafeEqual(
-                    Buffer.from(returnedState),
-                    Buffer.from(pkceData.state),
+                    returnedStateBuffer,
+                    expectedStateBuffer,
                 )
             ) {
-
                 console.error(
                     "Deriv OAuth state mismatch:",
                     {
@@ -304,7 +311,6 @@ router.get(
                 process.env.DERIV_OAUTH_REDIRECT_URI;
 
             if (!clientId || !redirectUri) {
-
                 res.status(500).json({
                     error:
                         "Deriv OAuth is not configured.",
@@ -332,6 +338,7 @@ router.get(
                             "Content-Type":
                                 "application/x-www-form-urlencoded",
                         },
+                        timeout: 15000,
                     },
                 );
 
@@ -339,24 +346,33 @@ router.get(
                 tokenResponse.data;
 
             if (
-                typeof tokenData?.access_token !==
-                "string"
+                typeof tokenData?.access_token !== "string" ||
+                tokenData.access_token.length === 0
             ) {
-
                 throw new Error(
                     "Deriv OAuth token response did not contain an access token.",
                 );
             }
 
-            /*
-             * IMPORTANT:
-             *
-             * We intentionally do not return or log
-             * the access token here.
-             *
-             * The next step will add dedicated encrypted
-             * OAuth-token storage to the database.
-             */
+            const expiresInSeconds =
+                Number(tokenData.expires_in);
+
+            if (
+                !Number.isFinite(expiresInSeconds) ||
+                expiresInSeconds <= 0
+            ) {
+                throw new Error(
+                    "Deriv OAuth token response did not contain a valid expiry.",
+                );
+            }
+
+            // Store the access token encrypted in the database.
+            // Never return or log the access token.
+            await saveDerivOAuthToken(
+                user.id,
+                tokenData.access_token,
+                expiresInSeconds,
+            );
 
             res.clearCookie(
                 OAUTH_PKCE_COOKIE,
@@ -377,33 +393,29 @@ router.get(
                 userId:
                     user.id,
                 expiresIn:
-                    Number(
-                        tokenData.expires_in ??
-                        0,
-                    ),
+                    expiresInSeconds,
             });
-
         } catch (error) {
-
             if (
                 axios.isAxiosError(error)
             ) {
-
+                // Do not log the response body; it may contain sensitive data.
                 console.error(
                     "Deriv OAuth token exchange failed:",
                     {
                         status:
                             error.response?.status,
-                        data:
-                            error.response?.data,
                     },
                 );
-
             } else {
-
                 console.error(
                     "Deriv OAuth callback failed:",
-                    error,
+                    {
+                        message:
+                            error instanceof Error
+                                ? error.message
+                                : "Unknown error",
+                    },
                 );
             }
 
