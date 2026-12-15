@@ -14,13 +14,19 @@ export default function Auth({ onAuthenticated }: AuthProps) {
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [success, setSuccess] = useState("");
 
-  const apiBaseUrl = import.meta.env.VITE_API_BASE_URL.replace(/\/+$/, "");
+  const apiBaseUrl = (
+    import.meta.env.VITE_API_BASE_URL || ""
+  ).replace(/\/+$/, "");
+
   const apiUrl = `${apiBaseUrl}/api`;
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+
     setError("");
+    setSuccess("");
     setLoading(true);
 
     try {
@@ -48,6 +54,17 @@ export default function Auth({ onAuthenticated }: AuthProps) {
           result.error || result.message || "Authentication failed."
         );
       }
+
+      const successMessage =
+        result.message ||
+        (mode === "login"
+          ? "Login successful. Welcome back!"
+          : "Account created successfully. You are now logged in.");
+
+      setSuccess(successMessage);
+
+      // Allow the success message to be displayed before opening the dashboard.
+      await new Promise((resolve) => setTimeout(resolve, 1200));
 
       onAuthenticated();
     } catch (err) {
@@ -88,7 +105,10 @@ export default function Auth({ onAuthenticated }: AuthProps) {
           <form onSubmit={handleSubmit} className="space-y-4">
             {mode === "register" && (
               <div>
-                <label className="block text-sm font-medium mb-2" htmlFor="name">
+                <label
+                  className="block text-sm font-medium mb-2"
+                  htmlFor="name"
+                >
                   Full name
                 </label>
                 <input
@@ -105,7 +125,10 @@ export default function Auth({ onAuthenticated }: AuthProps) {
             )}
 
             <div>
-              <label className="block text-sm font-medium mb-2" htmlFor="email">
+              <label
+                className="block text-sm font-medium mb-2"
+                htmlFor="email"
+              >
                 Email address
               </label>
               <input
@@ -121,7 +144,10 @@ export default function Auth({ onAuthenticated }: AuthProps) {
             </div>
 
             <div>
-              <label className="block text-sm font-medium mb-2" htmlFor="password">
+              <label
+                className="block text-sm font-medium mb-2"
+                htmlFor="password"
+              >
                 Password
               </label>
               <input
@@ -148,6 +174,16 @@ export default function Auth({ onAuthenticated }: AuthProps) {
               </div>
             )}
 
+            {success && (
+              <div
+                role="status"
+                aria-live="polite"
+                className="rounded-md border border-green-500/30 bg-green-500/10 p-3 text-sm font-medium text-green-700 dark:text-green-400"
+              >
+                ✓ {success}
+              </div>
+            )}
+
             <button
               type="submit"
               disabled={loading}
@@ -170,8 +206,10 @@ export default function Auth({ onAuthenticated }: AuthProps) {
               onClick={() => {
                 setMode(mode === "login" ? "register" : "login");
                 setError("");
+                setSuccess("");
               }}
-              className="font-semibold text-primary hover:underline"
+              disabled={loading}
+              className="font-semibold text-primary hover:underline disabled:opacity-50"
             >
               {mode === "login" ? "Create account" : "Sign in"}
             </button>
