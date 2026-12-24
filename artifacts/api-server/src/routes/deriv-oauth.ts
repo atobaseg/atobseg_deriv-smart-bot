@@ -64,6 +64,7 @@ function generateState(): string {
 
 router.get(
     "/auth/deriv",
+    requireAuth,
     (_req, res) => {
         const clientId =
             process.env.DERIV_OAUTH_CLIENT_ID;

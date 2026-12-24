@@ -377,7 +377,20 @@ export class DerivClient {
         }
 
 
-        return accounts[0].account_id;
+
+        const selectedAccount = accounts.find(
+            (account: { account_type: string }) =>
+                account.account_type === accountType
+        );
+
+        if (!selectedAccount) {
+            throw new Error(
+                `No ${accountType} Options account found.`
+            );
+        }
+
+        return selectedAccount.account_id;
+
 
     }
 
