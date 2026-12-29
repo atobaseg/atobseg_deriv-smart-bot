@@ -23,10 +23,16 @@ export default function Dashboard() {
   const [isResetting, setIsResetting] = useState(false);
   const [isConnecting, setIsConnecting] = useState(false);
 
-  const { data: rawStatus, isLoading, error } = useGetEngineStatus({
+  const {
+    data: rawStatus,
+    isLoading,
+    error,
+  } = useGetEngineStatus({
     query: {
-      refetchInterval: 1500,
       queryKey: getGetEngineStatusQueryKey(),
+      retry: false,
+      refetchInterval: false,
+      refetchOnWindowFocus: false,
     },
   });
 
@@ -53,9 +59,7 @@ export default function Dashboard() {
 
     setIsConnecting(true);
 
-    window.location.assign(
-      `${apiBaseUrl}/api/auth/deriv`,
-    );
+    window.location.assign(`${apiBaseUrl}/api/auth/deriv`);
   };
 
   const handleResetSession = async () => {
@@ -73,12 +77,12 @@ export default function Dashboard() {
     }
   };
 
-  if (isLoading) {
+  if (isLoading && !rawStatus) {
     return (
       <div className="min-h-screen flex items-center justify-center flex-col gap-4 text-muted-foreground">
         <Loader2 className="h-8 w-8 animate-spin text-primary" />
         <p className="font-mono text-sm tracking-widest uppercase">
-          Connecting to Engine...
+          Checking Deriv Connection...
         </p>
       </div>
     );
