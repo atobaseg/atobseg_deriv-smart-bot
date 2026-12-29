@@ -1,4 +1,10 @@
-import { Router, type IRouter, type Request, type Response } from "express";
+
+import {
+  Router,
+  type IRouter,
+  type Request,
+  type Response,
+} from "express";
 
 import {
   ListMarketsResponse,
@@ -12,6 +18,8 @@ import {
 
 import { engineManager } from "../lib/deriv/engine-manager";
 import type { DerivCredentials } from "../lib/deriv/deriv-client";
+import { getDerivOAuthToken } from "../lib/deriv/deriv-oauth-tokens";
+import { requireAuth, type AuthenticatedRequest } from "../lib/auth/require-auth";
 import { MARKETS } from "../lib/deriv/markets";
 import { EngineUserError } from "../lib/deriv/types";
 import { logger } from "../lib/logger";
@@ -25,51 +33,30 @@ function getMarketsResponse() {
   }));
 }
 
-/**
- * TEMPORARY USER CONTEXT
- *
- * Authentication has not been added to the project yet.
- *
- * These headers are only a bridge:
- *
- * X-User-Id
- * X-Deriv-App-Id
- * X-Deriv-Demo-Token
- * X-Deriv-Real-Token
- *
- * We will replace this with real authentication later.
- */
-function getUserEngine(req: Request) {
-  const userId = req.header("X-User-Id");
-  const appId = req.header("X-Deriv-App-Id");
-  const demoToken = req.header("X-Deriv-Demo-Token");
-  const realToken = req.header("X-Deriv-Real-Token");
+async function getUserEngine(req: Request) {
+  const userId = (req as AuthenticatedRequest).user.id;
 
-  if (!userId) {
+  const oauthToken = await getDerivOAuthToken(userId);
+
+  if (!oauthToken) {
     throw new EngineUserError(
-      "User authentication is required.",
+      "Your Deriv account is not connected or your OAuth session has expired. Please connect Deriv again.",
       401,
     );
   }
 
+  const appId = process.env.DERIV_OAUTH_CLIENT_ID;
+
   if (!appId) {
     throw new EngineUserError(
-      "Deriv App ID is required.",
-      400,
-    );
-  }
-
-  if (!demoToken && !realToken) {
-    throw new EngineUserError(
-      "At least one Deriv account token is required.",
-      400,
+      "Deriv OAuth App ID is not configured on the server.",
+      500,
     );
   }
 
   const credentials: DerivCredentials = {
     appId,
-    demoToken,
-    realToken,
+    accessToken: oauthToken.accessToken,
   };
 
   return engineManager.getOrCreate(
@@ -77,6 +64,30 @@ function getUserEngine(req: Request) {
     credentials,
   );
 }
+
+function handleRouteError(
+  err: unknown,
+  res: Response,
+  message: string,
+): void {
+  if (err instanceof EngineUserError) {
+    res.status(err.status).json({
+      error: err.message,
+    });
+    return;
+  }
+
+  logger.error(
+    { err },
+    message,
+  );
+
+  res.status(500).json({
+    error: "An unexpected server error occurred.",
+  });
+}
+
+// Public market information
 
 router.get(
   "/engine/markets",
@@ -100,14 +111,14 @@ router.get(
   },
 );
 
-/**
- * GET /engine/status
- */
+// Engine status
+
 router.get(
   "/engine/status",
-  (req: Request, res: Response): void => {
+  requireAuth,
+  async (req: Request, res: Response): Promise<void> => {
     try {
-      const engine = getUserEngine(req);
+      const engine = await getUserEngine(req);
 
       res.json(
         GetEngineStatusResponse.parse(
@@ -115,28 +126,24 @@ router.get(
         ),
       );
     } catch (err) {
-      if (err instanceof EngineUserError) {
-        res.status(err.status).json({
-          error: err.message,
-        });
-        return;
-      }
-
-      throw err;
+      handleRouteError(
+        err,
+        res,
+        "Unable to retrieve engine status",
+      );
     }
   },
 );
 
-/**
- * PATCH /engine/config
- */
+// Update engine configuration
+
 router.patch(
   "/engine/config",
-  (req: Request, res: Response): void => {
-    const parsed =
-      UpdateEngineConfigBody.safeParse(
-        req.body,
-      );
+  requireAuth,
+  async (req: Request, res: Response): Promise<void> => {
+    const parsed = UpdateEngineConfigBody.safeParse(
+      req.body,
+    );
 
     if (!parsed.success) {
       res.status(400).json({
@@ -146,50 +153,38 @@ router.patch(
     }
 
     try {
-      const engine = getUserEngine(req);
+      const engine = await getUserEngine(req);
 
-      const status =
-        engine.updateConfig(
-          parsed.data,
-        );
+      const status = engine.updateConfig(
+        parsed.data,
+      );
 
       res.json(
-        UpdateEngineConfigResponse.parse(
-          status,
-        ),
+        UpdateEngineConfigResponse.parse(status),
       );
     } catch (err) {
-      if (err instanceof EngineUserError) {
-        res.status(err.status).json({
-          error: err.message,
-        });
-        return;
-      }
-
-      throw err;
+      handleRouteError(
+        err,
+        res,
+        "Unable to update engine configuration",
+      );
     }
   },
 );
 
-/**
- * POST /engine/start
- */
+// Start engine
+
 router.post(
   "/engine/start",
-  async (
-    req: Request,
-    res: Response,
-  ): Promise<void> => {
+  requireAuth,
+  async (req: Request, res: Response): Promise<void> => {
     try {
-      const engine = getUserEngine(req);
+      const engine = await getUserEngine(req);
 
-      const status =
-        await engine.start();
+      const status = await engine.start();
 
       res.json(
-        StartEngineResponse.parse(
-          status,
-        ),
+        StartEngineResponse.parse(status),
       );
     } catch (err) {
       if (err instanceof EngineUserError) {
@@ -197,83 +192,61 @@ router.post(
           { err },
           "Engine start rejected",
         );
-
-        res.status(err.status).json({
-          error: err.message,
-        });
-
-        return;
       }
 
-      throw err;
+      handleRouteError(
+        err,
+        res,
+        "Unable to start engine",
+      );
     }
   },
 );
 
-/**
- * POST /engine/pause
- */
+// Pause engine
+
 router.post(
   "/engine/pause",
-  async (
-    req: Request,
-    res: Response,
-  ): Promise<void> => {
+  requireAuth,
+  async (req: Request, res: Response): Promise<void> => {
     try {
-      const engine = getUserEngine(req);
+      const engine = await getUserEngine(req);
 
-      const status =
-        await engine.pause();
+      const status = await engine.pause();
 
       res.json(
-        PauseEngineResponse.parse(
-          status,
-        ),
+        PauseEngineResponse.parse(status),
       );
     } catch (err) {
-      if (err instanceof EngineUserError) {
-        res.status(err.status).json({
-          error: err.message,
-        });
-
-        return;
-      }
-
-      throw err;
+      handleRouteError(
+        err,
+        res,
+        "Unable to pause engine",
+      );
     }
   },
 );
 
-/**
- * POST /engine/stop
- */
+// Stop engine
+
 router.post(
   "/engine/stop",
-  async (
-    req: Request,
-    res: Response,
-  ): Promise<void> => {
+  requireAuth,
+  async (req: Request, res: Response): Promise<void> => {
     try {
-      const engine = getUserEngine(req);
+      const engine = await getUserEngine(req);
 
-      const status =
-        await engine.stop();
+      const status = await engine.stop();
 
       res.json(
-        StopEngineResponse.parse(
-          status,
-        ),
+        StopEngineResponse.parse(status),
       );
     } catch (err) {
-      if (err instanceof EngineUserError) {
-        res.status(err.status).json({
-          error: err.message,
-        });
-
-        return;
-      }
-
-      throw err;
+      handleRouteError(
+        err,
+        res,
+        "Unable to stop engine",
+      );
     }
   },
 );

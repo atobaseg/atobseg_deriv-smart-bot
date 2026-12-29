@@ -9,13 +9,8 @@ import { logger } from "../logger";
 //--------------------------------------------------
 
 export interface DerivCredentials {
-
     appId: string;
-
-    demoToken?: string;
-
-    realToken?: string;
-
+    accessToken: string;
 }
 
 
@@ -159,31 +154,19 @@ export class DerivClient {
     constructor(
         credentials: DerivCredentials
     ) {
-
         if (!credentials.appId) {
-
-            throw new Error(
-                "Deriv App ID is required."
-            );
-
+            throw new Error("Deriv App ID is required.");
         }
 
-        if (
-            !credentials.demoToken &&
-            !credentials.realToken
-        ) {
-
-            throw new Error(
-                "At least one Deriv account token is required."
-            );
-
+        if (!credentials.accessToken) {
+            throw new Error("Deriv OAuth access token is required.");
         }
 
         this.credentials = {
-            ...credentials
+            ...credentials,
         };
-
     }
+
 
 
     //--------------------------------------------------
@@ -301,32 +284,14 @@ export class DerivClient {
     private getTokenForAccountType(
         accountType: "demo" | "real"
     ): string {
-
-        const token =
-            accountType === "demo"
-                ? this.credentials.demoToken
-                : this.credentials.realToken;
-
-
-        if (!token) {
-
+        if (accountType !== "demo") {
             throw new Error(
-
-                accountType === "demo"
-
-                    ? "Demo Deriv token is not configured for this user."
-
-                    : "Real Deriv token is not configured for this user."
-
+                "Real account trading is disabled. Please select a demo account."
             );
-
         }
 
-
-        return token;
-
+        return this.credentials.accessToken;
     }
-
 
     //--------------------------------------------------
     // Options API
@@ -390,8 +355,6 @@ export class DerivClient {
         }
 
         return selectedAccount.account_id;
-
-
     }
 
 
