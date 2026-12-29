@@ -142,8 +142,15 @@ router.get(
                     : "";
 
             if (error) {
-                console.error("Deriv OAuth authorization was declined.", {
+                const errorDescription =
+                    typeof req.query.error_description === "string"
+                        ? req.query.error_description.slice(0, 300)
+                        : "No description provided";
+
+                console.error("Deriv OAuth authorization error.", {
                     userId: user.id,
+                    errorCode: error.slice(0, 100),
+                    errorDescription,
                 });
 
                 clearPkceCookie(res);
