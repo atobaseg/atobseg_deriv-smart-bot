@@ -114,7 +114,7 @@ router.get(
         authorizationUrl.searchParams.set("redirect_uri", redirectUri);
         authorizationUrl.searchParams.set(
             "scope",
-            "trade account_manage application_read",
+            "trade",
         );
         authorizationUrl.searchParams.set("state", state);
         authorizationUrl.searchParams.set("code_challenge", codeChallenge);
